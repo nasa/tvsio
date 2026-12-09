@@ -117,6 +117,9 @@ class TvsIoCodeGenerator:
                     if mapping.Rate != 0:
                         magicCode += "\tmappings[" + str(x) + "].trickToCfsRate = " + str(mapping.Rate) + ";\n\n"
 
+                    if mapping.Latency != 0:
+                        magicCode += "\tmappings[" + str(x) + "].transferLatency = " + str(mapping.Latency) + ";\n\n"
+
                 if mapping.FlowDirection & 2:
 
                     magicCode += "\tmappings[" + str(x) + "].validateMessages = NULL;\n"
@@ -157,13 +160,14 @@ class TvsIoCodeGenerator:
 
 class TvsIoMapping:
 
-    def __init__(self, msgIdString, structureName, structureFilename, flowDirection, commandCode = None, connectionIndex = None, rate = None):
+    def __init__(self, msgIdString, structureName, structureFilename, flowDirection, commandCode = None, connectionIndex = None, rate = None, latency = None):
         self.MsgIdString = msgIdString
         self.MsgId = int(msgIdString, 16)
         self.FlowDirection = flowDirection
         self.CommandCode = 0 if commandCode is None else commandCode
         self.ConnectionIndex = 0 if connectionIndex is None else connectionIndex
         self.Rate = 0 if rate is None else rate
+        self.Latency = 0 if latency is None else latency
 
         self.IsTelemetry = commandCode is None
 
@@ -517,6 +521,10 @@ def main():
             else:
                 rate = tvmObject['rate']
 
+        latency = None
+        if "latency" in tvmObject:
+            latency = tvmObject["latency"]
+
         commandCode = None
         if "commandCode" in tvmObject:
             commandCode = tvmObject["commandCode"]
@@ -530,7 +538,7 @@ def main():
         if not members:
             printWarning("No members found for type {} defined in {}".format(cfsStructureType, tvmFilePath))
 
-        mapping = TvsIoMapping(msgId, cfsStructureType, cfsStructureFileName, flowDirection, commandCode, connectionIndex, rate)
+        mapping = TvsIoMapping(msgId, cfsStructureType, cfsStructureFileName, flowDirection, commandCode, connectionIndex, rate, latency)
 
         for x in range(0, nMembers):
 

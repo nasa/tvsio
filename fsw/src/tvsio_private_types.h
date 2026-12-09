@@ -64,6 +64,9 @@ typedef struct
     long long trickToCfsRateInTics;
     long long nextSendTic;
 
+    double transmitLatency;
+    long long latencyInTics;
+
     // TODO: make sure these are initialized on the heap in your generated code
     char *unpackedDataBuffer; // include header (filled out on init) for performance reasons in this buffer...
     char **packedCommandBuffer;

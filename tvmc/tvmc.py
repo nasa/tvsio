@@ -1,6 +1,7 @@
 import os
 import argparse
 import json
+import math
 import re
 
 #################################################################
@@ -78,6 +79,9 @@ class TvsIoCodeGenerator:
                 magicCode += mapping.EmitValidateMessagesDefinition() + "\n"
                 magicCode += mapping.EmitInitMessagesDefinition() + "\n"
 
+            if mapping.Latency != 0:
+                magicCode += mapping.EmitLatencyQueue() + "\n"
+
         # generate the initialization function
         magicCode += "void TVSIO_InitGeneratedCode(TVSIO_Mapping *mappings)\n{\n"
 
@@ -118,7 +122,11 @@ class TvsIoCodeGenerator:
                         magicCode += "\tmappings[" + str(x) + "].trickToCfsRate = " + str(mapping.Rate) + ";\n\n"
 
                     if mapping.Latency != 0:
-                        magicCode += "\tmappings[" + str(x) + "].transferLatency = " + str(mapping.Latency) + ";\n\n"
+                        magicCode += "\tmappings[" + str(x) + "].transmitLatency = " + str(mapping.Latency) + ";\n\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.queue_ptr = (uint8 *)&" + mapping.LatencyQueueName + "[0];\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.times_ptr = &" + mapping.LatencyQueueName + "_TIMES[0];\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.elemSize = sizeof(" + str(mapping.StructureName) + ");\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.queueSize = " + mapping.LatencyQueueName + "_SIZE;\n\n"
 
                 if mapping.FlowDirection & 2:
 
@@ -184,6 +192,7 @@ class TvsIoMapping:
 
         self.PackFunctionName = "TVS_Pack_" + self.MapId
         self.UnpackFunctionName = "TVS_Unpack_" + self.MapId
+        self.LatencyQueueName = "TVS_QUEUE_" + self.MapId
 
     def MemberCount(self):
 
@@ -232,6 +241,15 @@ class TvsIoMapping:
 
         magicCode += "};\n"
         return magicCode
+
+    def EmitLatencyQueue(self):
+        magicCode = ''
+        if self.Latency != 0:
+            estRate = 0.1 if self.Rate == 0 else float(self.Rate)
+            estQSize = math.ceil(float(self.Latency) / estRate)*10
+            magicCode = f"TVSQ_DECLARE({self.LatencyQueueName}, {self.StructureName}, {estQSize})\n"
+        return magicCode
+
 
     def EmitPackDeclaration(self):
 

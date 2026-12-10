@@ -1,6 +1,7 @@
 import os
 import argparse
 import json
+import math
 import re
 
 #################################################################
@@ -78,6 +79,9 @@ class TvsIoCodeGenerator:
                 magicCode += mapping.EmitValidateMessagesDefinition() + "\n"
                 magicCode += mapping.EmitInitMessagesDefinition() + "\n"
 
+            if mapping.Latency != 0:
+                magicCode += mapping.EmitLatencyQueue() + "\n"
+
         # generate the initialization function
         magicCode += "void TVSIO_InitGeneratedCode(TVSIO_Mapping *mappings)\n{\n"
 
@@ -116,6 +120,13 @@ class TvsIoCodeGenerator:
 
                     if mapping.Rate != 0:
                         magicCode += "\tmappings[" + str(x) + "].trickToCfsRate = " + str(mapping.Rate) + ";\n\n"
+
+                    if mapping.Latency != 0:
+                        magicCode += "\tmappings[" + str(x) + "].transmitLatency = " + str(mapping.Latency) + ";\n\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.queue_ptr = (uint8 *)&" + mapping.LatencyQueueName + "[0];\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.times_ptr = &" + mapping.LatencyQueueName + "_TIMES[0];\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.elemSize = sizeof(" + str(mapping.StructureName) + ");\n"
+                        magicCode += "\tmappings[" + str(x) + "].latencyQueue.queueSize = " + mapping.LatencyQueueName + "_SIZE;\n\n"
 
                 if mapping.FlowDirection & 2:
 
@@ -157,13 +168,14 @@ class TvsIoCodeGenerator:
 
 class TvsIoMapping:
 
-    def __init__(self, msgIdString, structureName, structureFilename, flowDirection, commandCode = None, connectionIndex = None, rate = None):
+    def __init__(self, msgIdString, structureName, structureFilename, flowDirection, commandCode = None, connectionIndex = None, rate = None, latency = None):
         self.MsgIdString = msgIdString
         self.MsgId = int(msgIdString, 16)
         self.FlowDirection = flowDirection
         self.CommandCode = 0 if commandCode is None else commandCode
         self.ConnectionIndex = 0 if connectionIndex is None else connectionIndex
         self.Rate = 0 if rate is None else rate
+        self.Latency = 0 if latency is None else latency
 
         self.IsTelemetry = commandCode is None
 
@@ -180,6 +192,7 @@ class TvsIoMapping:
 
         self.PackFunctionName = "TVS_Pack_" + self.MapId
         self.UnpackFunctionName = "TVS_Unpack_" + self.MapId
+        self.LatencyQueueName = "TVS_QUEUE_" + self.MapId
 
     def MemberCount(self):
 
@@ -228,6 +241,15 @@ class TvsIoMapping:
 
         magicCode += "};\n"
         return magicCode
+
+    def EmitLatencyQueue(self):
+        magicCode = ''
+        if self.Latency != 0:
+            estRate = 0.1 if self.Rate == 0 else float(self.Rate)
+            estQSize = math.ceil(float(self.Latency) / estRate)*10
+            magicCode = f"TVSQ_DECLARE({self.LatencyQueueName}, {self.StructureName}, {estQSize})\n"
+        return magicCode
+
 
     def EmitPackDeclaration(self):
 
@@ -517,6 +539,10 @@ def main():
             else:
                 rate = tvmObject['rate']
 
+        latency = None
+        if "latency" in tvmObject:
+            latency = tvmObject["latency"]
+
         commandCode = None
         if "commandCode" in tvmObject:
             commandCode = tvmObject["commandCode"]
@@ -530,7 +556,7 @@ def main():
         if not members:
             printWarning("No members found for type {} defined in {}".format(cfsStructureType, tvmFilePath))
 
-        mapping = TvsIoMapping(msgId, cfsStructureType, cfsStructureFileName, flowDirection, commandCode, connectionIndex, rate)
+        mapping = TvsIoMapping(msgId, cfsStructureType, cfsStructureFileName, flowDirection, commandCode, connectionIndex, rate, latency)
 
         for x in range(0, nMembers):
 

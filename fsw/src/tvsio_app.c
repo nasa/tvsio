@@ -327,12 +327,36 @@ static void ForwardTrickCommandMsg(CFE_SB_Buffer_t *msgPtr)
 
             char **cmdBuffer = mappings[i].packedCommandBuffer;
 
-            mappings[i].pack((void **)cmdBuffer, (void *)msgPtr);
-
-            for (int j = 0; j < mappings[i].memberCount; ++j) {
-                if(SendTvsMessage(mappings[i].connectionIndex, cmdBuffer[j]) < 0)
+            if(mappings[i].latencyInTics >= 1.0e-6)
+            {
+                bool hasErrored = false;
+                TVSIO_LatencyQueue * currLatQueue = &(mappings[i].latencyQueue);
+                TVSQ_PUSH(currLatQueue, (uint8 *)msgPtr, g_TVSIO_AppData.currVirtualTimeInTics+mappings[i].latencyInTics);
+                while(!TVSQ_ISEMPTY(currLatQueue) && !hasErrored)
                 {
-                    break;
+                    TVSQ_FRONT(currLatQueue);
+                    if(g_TVSIO_AppData.currVirtualTimeInTics >= currLatQueue->elemTime)
+                    {
+                        mappings[i].pack((void **)cmdBuffer, (void *)(currLatQueue->elem_ptr));
+                        for (int j = 0; j < mappings[i].memberCount; ++j) {
+                            if(SendTvsMessage(mappings[i].connectionIndex, cmdBuffer[j]) < 0)
+                            {
+                                hasErrored = true;
+                                break;
+                            }
+                        }
+                        TVSQ_POP(currLatQueue);
+                    } else {
+                        break;
+                    }
+                }
+            } else {
+                mappings[i].pack((void **)cmdBuffer, (void *)msgPtr);
+                for (int j = 0; j < mappings[i].memberCount; ++j) {
+                    if(SendTvsMessage(mappings[i].connectionIndex, cmdBuffer[j]) < 0)
+                    {
+                        break;
+                    }
                 }
             }
             break;
@@ -638,6 +662,10 @@ void SendInitMessagesByConn(int32 connIdx)
             currMap->nextSendTic = currMap->trickToCfsRateInTics;
             g_TVSIO_AppData.servers[connIdx].trickToCfsRateInTics = GreatestCommonDivisor(g_TVSIO_AppData.servers[connIdx].trickToCfsRateInTics, currMap->trickToCfsRateInTics);
         }
+        if(currMap->transmitLatency >= 1.0e-6)
+        {
+            currMap->latencyInTics = (long long)round(currMap->transmitLatency * timeTicValue);
+        }
     }
     if(g_TVSIO_AppData.servers[connIdx].trickToCfsRateInTics == 0)
     {
@@ -726,7 +754,24 @@ int32 TryReadMessageByConn(int32 connIdx)
                 byteOffsets += mappings[i].unpack(unpackedDataBuffer, g_TVSIO_AppData.frameDataBuffers[connIdx].frameBuffer + byteOffsets);
 
                 CFE_SB_TimeStampMsg((CFE_MSG_Message_t *) mappings[i].unpackedDataBuffer);
-                CFE_SB_TransmitMsg((CFE_MSG_Message_t*)mappings[i].unpackedDataBuffer, true); //TODO implement status error checking -JWP
+                if(mappings[i].latencyInTics >= 1.0e-6)
+                {
+                    TVSIO_LatencyQueue * currLatQueue = &(mappings[i].latencyQueue);
+                    TVSQ_PUSH(currLatQueue, mappings[i].unpackedDataBuffer, g_TVSIO_AppData.currVirtualTimeInTics+mappings[i].latencyInTics);
+                    while(!TVSQ_ISEMPTY(currLatQueue))
+                    {
+                        TVSQ_FRONT(currLatQueue);
+                        if(g_TVSIO_AppData.currVirtualTimeInTics >= currLatQueue->elemTime)
+                        {
+                            CFE_SB_TransmitMsg((CFE_MSG_Message_t*)(currLatQueue->elem_ptr), true); //TODO implement status error checking -JWP
+                            TVSQ_POP(currLatQueue);
+                        } else {
+                            break;
+                        }
+                    }
+                } else {
+                    CFE_SB_TransmitMsg((CFE_MSG_Message_t*)mappings[i].unpackedDataBuffer, true); //TODO implement status error checking -JWP
+                }
             }
         }
     }

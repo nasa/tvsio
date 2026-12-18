@@ -40,11 +40,40 @@
 typedef void (*TVS_PackStructFunction)(void **buffer, void *mystruct);
 typedef uint32_t (*TVS_UnpackStructFunction)(void *mystruct, void *buffer);
 
+//-----------------------------------------------------------------------------
+// MACROS USED TO IMPLEMENT QUEUES FOR LATENCY DATA IN A MAPPING
+#define TVSQ_DECLARE(q,type, size) static const int q##_SIZE = size;\
+                        long long q##_TIMES[size];\
+                        type q[size];
+                         
+#define TVSQ_INIT(q)      (q)->front = (q)->back = 0
+#define TVSQ_ISEMPTY(q)   ((q)->front==(q)->back)
+#define TVSQ_FRONT(q)     (q)->elem_ptr = &((q)->queue_ptr[(q)->front*(q)->elemSize]);\
+                          (q)->elemTime = (q)->times_ptr[(q)->front]
+#define TVSQ_POP(q)       (q)->front = ((q)->front + 1) % ((q)->queueSize)
+#define TVSQ_PUSH(q, data, tgtTime) memcpy(&((q)->queue_ptr[(q)->back*(q)->elemSize]), (data), (q)->elemSize);\
+                            (q)->times_ptr[(q)->back] = (tgtTime);\
+                            (q)->back = ((q)->back + 1) % ((q)->queueSize)
+//-----------------------------------------------------------------------------
+
 /*
 ** Local Structure Declarations
 */
 
 enum FlowDirection { TrickToCfs = 1, CfsToTrick = 2, BiDirectional = 3 };
+
+typedef struct 
+{
+    uint8 * queue_ptr;
+    long long * times_ptr;
+    int elemSize;
+    int front;
+    int back;
+    int queueSize;
+    uint8 * elem_ptr;
+    long long elemTime;
+} TVSIO_LatencyQueue;
+
 
 typedef struct
 {
@@ -64,12 +93,17 @@ typedef struct
     long long trickToCfsRateInTics;
     long long nextSendTic;
 
+    double transmitLatency;
+    long long latencyInTics;
+
     // TODO: make sure these are initialized on the heap in your generated code
     char *unpackedDataBuffer; // include header (filled out on init) for performance reasons in this buffer...
     char **packedCommandBuffer;
 
     TVS_PackStructFunction pack;
     TVS_UnpackStructFunction unpack;
+
+    TVSIO_LatencyQueue latencyQueue;
     
 } TVSIO_Mapping;
 
